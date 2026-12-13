@@ -54,7 +54,7 @@ public static class DeliveryPlanner
         }
 
         steps.Add(task.Pr.AutoMerge
-            ? "Включить auto-merge "
+            ? "Включить auto-merge"
             : "Оставить PR открытым для ручного ревью");
 
         steps.Add(wait

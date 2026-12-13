@@ -33,6 +33,8 @@ public sealed record DeliveryResult(DeliveryStatus Status, string Message, strin
 
     public IReadOnlyList<string> Warnings { get; init; } = [];
 
+    public IReadOnlyList<StageTiming> Stages { get; init; } = [];
+
     public bool IsSuccess => Status is DeliveryStatus.Committed
         or DeliveryStatus.Pushed
         or DeliveryStatus.PullRequestCreated
@@ -46,10 +48,19 @@ public sealed record DeliveryOptions(string? Remote = null);
 
 public static class GitDelivery
 {
-    public static async Task<DeliveryResult> RunAsync(string repoPath, DeliveryTask task, DeliveryOptions? options = null)
+    public static async Task<DeliveryResult> RunAsync(
+        string repoPath,
+        DeliveryTask task,
+        DeliveryOptions? options = null,
+        DeliveryTrace? trace = null)
     {
-        options ??= new DeliveryOptions();
+        trace ??= new DeliveryTrace();
+        var result = await RunCoreAsync(repoPath, task, options ?? new DeliveryOptions(), trace);
+        return result with { Stages = trace.Stages };
+    }
 
+    private static async Task<DeliveryResult> RunCoreAsync(string repoPath, DeliveryTask task, DeliveryOptions options, DeliveryTrace trace)
+    {
         if (!Directory.Exists(repoPath))
         {
             return new(DeliveryStatus.NotARepository, $"Папка не найдена: {repoPath}");
@@ -72,14 +83,16 @@ public static class GitDelivery
         string startPoint;
         if (options.Remote is { } remote)
         {
-            var fetch = await repo.RunAsync("fetch", remote, $"+refs/heads/{task.Base}:refs/remotes/{remote}/{task.Base}");
+            var fetch = await trace.StageAsync("fetch", $"Обновляю '{task.Base}' из {remote}",
+                () => repo.RunAsync("fetch", remote, $"+refs/heads/{task.Base}:refs/remotes/{remote}/{task.Base}"));
             if (!fetch.Success)
             {
                 return new(DeliveryStatus.FetchFailed, $"Не удалось получить '{task.Base}' из {remote}: {fetch.StdErr.Trim()}");
             }
 
             // ls-remote --exit-code: 0 — ветка есть, 2 — ветки нет, остальное — ошибка связи.
-            var lsRemote = await repo.RunAsync("ls-remote", "--exit-code", "--heads", remote, $"refs/heads/{branch}");
+            var lsRemote = await trace.StageAsync("check-remote", $"Проверяю, нет ли ветки '{branch}' в {remote}",
+                () => repo.RunAsync("ls-remote", "--exit-code", "--heads", remote, $"refs/heads/{branch}"));
             if (lsRemote.ExitCode == 0)
             {
                 return new(DeliveryStatus.RemoteBranchExists, $"Ветка '{branch}' уже есть в {remote}.");
@@ -104,10 +117,12 @@ public static class GitDelivery
         DeliveryResult result;
         try
         {
-            result = await CommitInWorktreeAsync(repo, task, startPoint);
-            if (result.IsSuccess && options.Remote is not null)
+            result = await CommitInWorktreeAsync(repo, task, startPoint, trace);
+            if (result.IsSuccess && options.Remote is { } pushRemote)
             {
-                result = await PushAsync(repo, branch, options.Remote, result.CommitSha!);
+                var sha = result.CommitSha!;
+                result = await trace.StageAsync("push", $"Пушу ветку '{branch}' в {pushRemote}",
+                    () => PushAsync(repo, branch, pushRemote, sha));
             }
         }
         catch
@@ -124,29 +139,36 @@ public static class GitDelivery
         return result;
     }
 
-    private static async Task<DeliveryResult> CommitInWorktreeAsync(GitRunner repo, DeliveryTask task, string startPoint)
+    private static async Task<DeliveryResult> CommitInWorktreeAsync(GitRunner repo, DeliveryTask task, string startPoint, DeliveryTrace trace)
     {
-        await using var worktree = await Worktree.CreateAsync(repo, task.Branch!, startPoint);
+        await using var worktree = await trace.StageAsync("worktree", $"Создаю ветку '{task.Branch}' во временной папке",
+            () => Worktree.CreateAsync(repo, task.Branch!, startPoint));
 
         try
         {
-            await ChangeApplier.ApplyAsync(worktree.Git, task.Changes!);
+            await trace.StageAsync("apply", $"Применяю изменения: {task.Changes!.Count}",
+                () => ChangeApplier.ApplyAsync(worktree.Git, task.Changes!));
         }
         catch (ChangeApplyException ex)
         {
             return new(DeliveryStatus.ChangeFailed, ex.Message);
         }
 
-        await worktree.Git.RunCheckedAsync("add", "-A");
+        return await trace.StageAsync("commit", "Коммичу", () => CommitAsync(worktree.Git, task));
+    }
 
-        if ((await worktree.Git.RunAsync("diff", "--cached", "--quiet")).Success)
+    private static async Task<DeliveryResult> CommitAsync(GitRunner git, DeliveryTask task)
+    {
+        await git.RunCheckedAsync("add", "-A");
+
+        if ((await git.RunAsync("diff", "--cached", "--quiet")).Success)
         {
             return new(DeliveryStatus.NothingToCommit, "Изменения ничего не меняют: файлы уже в таком состоянии.");
         }
 
         // Сообщение через stdin, чтобы многострочный текст передался без искажений.
         // Trailer связывает коммит с задачей; git сам ставит его в конец сообщения по своим правилам.
-        var commit = await worktree.Git.RunAsync(
+        var commit = await git.RunAsync(
             ["commit", "--file=-", "--trailer", DeliveryMetadata.CommitTrailer(task.Id!)], stdin: task.CommitMessage);
 
         if (!commit.Success)
@@ -155,7 +177,7 @@ public static class GitDelivery
             return new(DeliveryStatus.CommitFailed, $"git commit не удался: {details}");
         }
 
-        var sha = await worktree.Git.RunCheckedAsync("rev-parse", "HEAD");
+        var sha = await git.RunCheckedAsync("rev-parse", "HEAD");
         return new(DeliveryStatus.Committed, $"Ветка '{task.Branch}' создана, коммит {sha[..7]}.", sha);
     }
 

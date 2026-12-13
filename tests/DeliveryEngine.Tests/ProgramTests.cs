@@ -1,3 +1,4 @@
+using System.Text.Json;
 using DeliveryEngine.Delivery;
 using DeliveryEngine.Planning;
 using DeliveryEngine.Tasks;
@@ -94,7 +95,8 @@ public sealed class ProgramTests : IDisposable
         var (code, output, err) = await Run("deliver", WriteTask(ValidJson), "--repo", repo.Path);
 
         Assert.Equal(Program.ExitOk, code);
-        Assert.Empty(err);
+        Assert.Contains("→ Коммичу", err);
+        Assert.DoesNotContain("Предупреждение", err);
         Assert.Contains("[Committed]", output);
         Assert.Contains("fix/t1", output);
         Assert.True((await repo.Git.RunAsync("rev-parse", "--verify", "--quiet", "refs/heads/fix/t1")).Success);
@@ -112,7 +114,52 @@ public sealed class ProgramTests : IDisposable
         Assert.Empty(output);
         Assert.Contains("[BranchExists]", err);
     }
-    
+
+    [Fact]
+    public async Task Deliver_Json_PrintsOnlyJsonToStdout()
+    {
+        using var repo = await TempGitRepo.CreateAsync();
+
+        var (code, output, err) = await Run("deliver", WriteTask(ValidJson), "--repo", repo.Path, "--json");
+
+        Assert.Equal(Program.ExitOk, code);
+        using var doc = JsonDocument.Parse(output); // упадёт, если в stdout есть что-то кроме JSON
+        var root = doc.RootElement;
+        Assert.Equal("t1", root.GetProperty("taskId").GetString());
+        Assert.Equal("Committed", root.GetProperty("status").GetString());
+        Assert.Equal(0, root.GetProperty("exitCode").GetInt32());
+        Assert.Equal(
+            ["worktree", "apply", "commit"],
+            root.GetProperty("stages").EnumerateArray().Select(s => s.GetProperty("name").GetString()!));
+        Assert.Contains("→ Коммичу", err);
+    }
+
+    [Fact]
+    public async Task Deliver_Json_FailureAlsoGoesToStdout()
+    {
+        using var repo = await TempGitRepo.CreateAsync();
+        await repo.Git.RunCheckedAsync("branch", "fix/t1");
+
+        var (code, output, _) = await Run("deliver", WriteTask(ValidJson), "--repo", repo.Path, "--json");
+
+        Assert.Equal(Program.ExitDeliveryFailed, code);
+        using var doc = JsonDocument.Parse(output);
+        Assert.Equal("BranchExists", doc.RootElement.GetProperty("status").GetString());
+        Assert.False(doc.RootElement.GetProperty("isSuccess").GetBoolean());
+        Assert.Equal(Program.ExitDeliveryFailed, doc.RootElement.GetProperty("exitCode").GetInt32());
+    }
+
+    [Fact]
+    public async Task DryRun_Json_PrintsPlan()
+    {
+        var (code, output, _) = await Run("deliver", WriteTask(ValidJson), "--pr", "--dry-run", "--json");
+
+        Assert.Equal(Program.ExitOk, code);
+        using var doc = JsonDocument.Parse(output);
+        Assert.Equal("PullRequest", doc.RootElement.GetProperty("mode").GetString());
+        Assert.Contains("Включить auto-merge", doc.RootElement.GetProperty("plan").EnumerateArray().Select(s => s.GetString()!));
+    }
+
     [Fact]
     public async Task Deliver_WithPush_PushesToOrigin()
     {
@@ -122,7 +169,8 @@ public sealed class ProgramTests : IDisposable
         var (code, output, err) = await Run("deliver", WriteTask(ValidJson), "--repo", repo.Path, "--push");
 
         Assert.Equal(Program.ExitOk, code);
-        Assert.Empty(err);
+        Assert.Contains("→ Пушу ветку 'fix/t1' в origin", err);
+        Assert.DoesNotContain("Предупреждение", err);
         Assert.Contains("[Pushed]", output);
         Assert.True((await origin.RunAsync("rev-parse", "--verify", "--quiet", "refs/heads/fix/t1")).Success);
     }
@@ -139,7 +187,7 @@ public sealed class ProgramTests : IDisposable
         Assert.Contains("--push", output);
         Assert.False((await origin.RunAsync("rev-parse", "--verify", "--quiet", "refs/heads/fix/t1")).Success);
     }
-    
+
     [Fact]
     public async Task Deliver_WithPr_CreatesPullRequestAndPrintsUrl()
     {
@@ -150,10 +198,11 @@ public sealed class ProgramTests : IDisposable
         var (code, output, err) = await RunWith(github, "deliver", WriteTask(ValidJson), "--repo", repo.Path, "--pr");
 
         Assert.Equal(Program.ExitOk, code);
-        Assert.Empty(err);
+        Assert.Contains("→ Создаю PR 'fix/t1' → 'main'", err);
+        Assert.DoesNotContain("Предупреждение", err);
         Assert.Contains("[PullRequestCreated]", output);
         Assert.Contains("https://github.com/owner/repo/pull/42", output);
-        Assert.Equal(["find fix/t1", "create", "labels #42: bot", "auto-merge #42"], github.Calls);        
+        Assert.Equal(["find fix/t1", "create", "labels #42: bot", "auto-merge #42"], github.Calls);
         //Assert.Equal(["create", "labels #42: bot", "auto-merge #42"], github.Calls);
     }
 
@@ -197,7 +246,7 @@ public sealed class ProgramTests : IDisposable
     [InlineData("deliver", "a.json", "--force")]
     [InlineData("deliver", "a.json", "--repo")]
     [InlineData("deliver", "a.json", "--wait")]
-    [InlineData("deliver", "a.json", "--push", "--wait")]    
+    [InlineData("deliver", "a.json", "--push", "--wait")]
     public async Task BadUsage_ReturnsUsageCode(params string[] args)
     {
         Assert.Equal(Program.ExitUsage, (await Run(args)).Code);

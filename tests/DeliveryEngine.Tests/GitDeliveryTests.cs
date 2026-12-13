@@ -75,6 +75,18 @@ public class GitDeliveryTests
     }
 
     [Fact]
+    public async Task Push_RecordsStagesInOrder()
+    {
+        using var repo = await TempGitRepo.CreateAsync();
+        await repo.AddOriginAsync();
+
+        var result = await GitDelivery.RunAsync(repo.Path, MakeTask(Write("a.txt", "x")), ToOrigin);
+
+        Assert.Equal(DeliveryStatus.Pushed, result.Status);
+        Assert.Equal(["fetch", "check-remote", "worktree", "apply", "commit", "push"], result.Stages.Select(s => s.Name));
+    }
+
+    [Fact]
     public async Task MainWorkingCopy_StaysUntouched()
     {
         using var repo = await TempGitRepo.CreateAsync();
