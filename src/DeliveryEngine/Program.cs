@@ -57,6 +57,10 @@ public static class Program
             rest.RemoveRange(repoIndex, 2);
         }
 
+        var mode = createPr ? DeliveryMode.PullRequest
+            : push ? DeliveryMode.Push
+            : DeliveryMode.LocalCommit;
+
         if (wait && !createPr)
         {
             stderr.WriteLine("--wait работает только вместе с --pr.");
@@ -102,7 +106,7 @@ public static class Program
         if (dryRun)
         {
             stdout.WriteLine($"Задача '{task.Id}' корректна. План:");
-            var steps = DeliveryPlanner.BuildPlan(task);
+            var steps = DeliveryPlanner.BuildPlan(task, mode, wait);
             for (var i = 0; i < steps.Count; i++)
             {
                 stdout.WriteLine($"  {i + 1}. {steps[i]}");
@@ -113,14 +117,14 @@ public static class Program
         DeliveryResult result;
         try
         {
-            if (createPr)
+            if (mode == DeliveryMode.PullRequest)
             {
                 var github = (githubFactory ?? (path => new GhCliClient(path)))(repoPath);
                 result = await PullRequestDelivery.RunAsync(repoPath, task, github, new PullRequestOptions(Wait: wait));
             }
             else
             {
-                var options = new DeliveryOptions(Remote: push ? "origin" : null);
+                var options = new DeliveryOptions(Remote: mode == DeliveryMode.Push ? "origin" : null);
                 result = await GitDelivery.RunAsync(repoPath, task, options);
             }
         }

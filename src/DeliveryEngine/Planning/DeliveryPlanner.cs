@@ -1,16 +1,23 @@
 using DeliveryEngine.Tasks;
+using DeliveryEngine.Delivery;
 
 namespace DeliveryEngine.Planning;
 
 public static class DeliveryPlanner
 {
-    public static IReadOnlyList<string> BuildPlan(DeliveryTask task)
+    public static IReadOnlyList<string> BuildPlan(DeliveryTask task, DeliveryMode mode, bool wait)
     {
-        var steps = new List<string>
+        var steps = new List<string>();
+
+        if (mode == DeliveryMode.LocalCommit)
         {
-            $"Обновить '{task.Base}' из origin",
-            $"Создать ветку '{task.Branch}' от '{task.Base}'",
-        };
+            steps.Add($"Создать ветку '{task.Branch}' от локальной '{task.Base}'");
+        }
+        else
+        {
+            steps.Add($"Обновить '{task.Base}' из origin");
+            steps.Add($"Создать ветку '{task.Branch}' от свежей '{task.Base}'");
+        }
 
         foreach (var change in task.Changes ?? [])
         {
@@ -23,8 +30,22 @@ public static class DeliveryPlanner
             });
         }
 
-        steps.Add($"Закоммитить: \"{FirstLine(task.CommitMessage!)}\"");
+        steps.Add($"Закоммитить: \"{FirstLine(task.CommitMessage!)}\" с пометкой {DeliveryMetadata.CommitTrailer(task.Id!)}");
+
+        if (mode == DeliveryMode.LocalCommit)
+        {
+            steps.Add("Ничего не отправлять в origin: ветка останется локальной");
+            return steps;
+        }
+
         steps.Add($"Запушить ветку '{task.Branch}' в origin");
+
+        if (mode == DeliveryMode.Push)
+        {
+            steps.Add("PR не создавать: для этого нужен --pr");
+            return steps;
+        }
+
         steps.Add($"Открыть PR '{task.Branch}' → '{task.Base}': \"{task.Pr!.Title}\"");
 
         if (task.Pr.Labels is { Count: > 0 } labels)
@@ -33,8 +54,12 @@ public static class DeliveryPlanner
         }
 
         steps.Add(task.Pr.AutoMerge
-            ? "Включить auto-merge и дождаться результата CI"
+            ? "Включить auto-merge "
             : "Оставить PR открытым для ручного ревью");
+
+        steps.Add(wait
+            ? $"Дождаться результата: слияние, закрытие, падение CI или {PullRequestOptions.DefaultTimeout.TotalMinutes:0} мин"
+            : "Результата не ждать: для этого нужен --wait");
 
         return steps;
     }

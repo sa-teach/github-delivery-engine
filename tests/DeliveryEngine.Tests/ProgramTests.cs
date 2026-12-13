@@ -1,3 +1,4 @@
+using DeliveryEngine.Delivery;
 using DeliveryEngine.Planning;
 using DeliveryEngine.Tasks;
 using DeliveryEngine.Tests.Support;
@@ -43,16 +44,27 @@ public sealed class ProgramTests : IDisposable
     [Fact]
     public async Task DryRun_ValidTask_PrintsPlan()
     {
-        var (code, output, err) = await Run("deliver", WriteTask(ValidJson), "--dry-run");
+        var (code, output, err) = await Run("deliver", WriteTask(ValidJson), "--pr", "--dry-run");
 
         Assert.Equal(Program.ExitOk, code);
         Assert.Empty(err);
-        Assert.Contains("Создать ветку 'fix/t1' от 'main'", output);
+        Assert.Contains("Создать ветку 'fix/t1' от свежей 'main'", output);
         Assert.Contains("Записать файл 'a.txt' (5 Б)", output);
         Assert.Contains("Удалить файл 'README.md'", output);
         Assert.Contains("Закоммитить: \"fix: t1\"", output);
         Assert.Contains("Добавить метки: bot", output);
         Assert.Contains("auto-merge", output);
+    }
+
+    [Fact]
+    public async Task DryRun_WithoutFlags_PlansLocalCommitOnly()
+    {
+        var (code, output, _) = await Run("deliver", WriteTask(ValidJson), "--dry-run");
+
+        Assert.Equal(Program.ExitOk, code);
+        Assert.Contains("от локальной 'main'", output);
+        Assert.DoesNotContain("Открыть PR", output);
+        Assert.DoesNotContain("auto-merge", output);
     }
 
     [Fact]
@@ -198,7 +210,7 @@ public sealed class ProgramTests : IDisposable
         var task = TaskLoader.Load(path);
 
         Assert.Empty(TaskValidator.Validate(task));
-        Assert.NotEmpty(DeliveryPlanner.BuildPlan(task));
+        Assert.NotEmpty(DeliveryPlanner.BuildPlan(task, DeliveryMode.PullRequest, wait: true));
     }
 
     private static string FindRepoRoot()

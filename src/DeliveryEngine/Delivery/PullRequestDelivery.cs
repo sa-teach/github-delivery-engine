@@ -8,7 +8,8 @@ namespace DeliveryEngine.Delivery;
 // Wait = true: после создания PR ждать, пока он смержится, упадет на CI или выйдет время.
 public sealed record PullRequestOptions(bool Wait = false, TimeSpan? Timeout = null, TimeSpan? PollInterval = null)
 {
-    public TimeSpan EffectiveTimeout => Timeout ?? TimeSpan.FromMinutes(30);
+    public static readonly TimeSpan DefaultTimeout = TimeSpan.FromMinutes(30);
+    public TimeSpan EffectiveTimeout => Timeout ?? DefaultTimeout;
 
     public TimeSpan EffectivePollInterval => PollInterval ?? TimeSpan.FromSeconds(15);
 }
@@ -50,7 +51,8 @@ public static class PullRequestDelivery
         PullRequestInfo info;
         try
         {
-            info = await github.CreatePullRequestAsync(new PullRequestRequest(task.Base, branch, pr.Title!, pr.Body ?? ""));
+            var body = DeliveryMetadata.AppendToPullRequestBody(pr.Body ?? "", task.Id!);
+            info = await github.CreatePullRequestAsync(new PullRequestRequest(task.Base, branch, pr.Title!, body));
         }
         catch (GitHubException ex)
         {

@@ -145,7 +145,10 @@ public static class GitDelivery
         }
 
         // Сообщение через stdin, чтобы многострочный текст передался без искажений.
-        var commit = await worktree.Git.RunAsync(["commit", "--file=-"], stdin: task.CommitMessage);
+        // Trailer связывает коммит с задачей; git сам ставит его в конец сообщения по своим правилам.
+        var commit = await worktree.Git.RunAsync(
+            ["commit", "--file=-", "--trailer", DeliveryMetadata.CommitTrailer(task.Id!)], stdin: task.CommitMessage);
+
         if (!commit.Success)
         {
             var details = string.Join(" ", commit.StdErr.Trim(), commit.StdOut.Trim()).Trim();

@@ -57,9 +57,21 @@ public class GitDeliveryTests
         await GitDelivery.RunAsync(repo.Path, MakeTask(Write("a.txt", "x")));
 
         Assert.Equal(
-            "fix: something\n\nLonger description\non two lines.",
+            "fix: something\n\nLonger description\non two lines.\n\nDelivery-Task: task-1",
             await repo.Git.RunCheckedAsync("log", "-1", "--format=%B", "fix/task-1"));
         Assert.Equal(mainSha, await repo.Git.RunCheckedAsync("rev-parse", "fix/task-1~1"));
+    }
+
+    [Fact]
+    public async Task Commit_TaskIdIsReadableAsGitTrailer()
+    {
+        using var repo = await TempGitRepo.CreateAsync();
+
+        await GitDelivery.RunAsync(repo.Path, MakeTask(Write("a.txt", "x")));
+
+        Assert.Equal(
+            "task-1",
+            await repo.Git.RunCheckedAsync("log", "-1", "--format=%(trailers:key=Delivery-Task,valueonly)", "fix/task-1"));
     }
 
     [Fact]
