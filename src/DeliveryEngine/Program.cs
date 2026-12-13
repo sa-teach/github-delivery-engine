@@ -43,6 +43,7 @@ public static class Program
         var push = rest.Remove("--push");
         var createPr = rest.Remove("--pr");
         var wait = rest.Remove("--wait");
+        var json = rest.Remove("--json");
 
         var repoPath = Directory.GetCurrentDirectory();
         var repoIndex = rest.IndexOf("--repo");
@@ -105,8 +106,14 @@ public static class Program
 
         if (dryRun)
         {
-            stdout.WriteLine($"Задача '{task.Id}' корректна. План:");
             var steps = DeliveryPlanner.BuildPlan(task, mode, wait);
+            if (json)
+            {
+                stdout.WriteLine(DeliveryResultJson.SerializePlan(task, mode, wait, steps));
+                return ExitOk;
+            }
+
+            stdout.WriteLine($"Задача '{task.Id}' корректна. План:");
             for (var i = 0; i < steps.Count; i++)
             {
                 stdout.WriteLine($"  {i + 1}. {steps[i]}");
@@ -114,18 +121,21 @@ public static class Program
             return ExitOk;
         }
 
+        // Ход доставки — в stderr: stdout остаётся только для результата, в том числе для JSON.
+        var trace = new DeliveryTrace(stderr.WriteLine);
+
         DeliveryResult result;
         try
         {
             if (mode == DeliveryMode.PullRequest)
             {
                 var github = (githubFactory ?? (path => new GhCliClient(path)))(repoPath);
-                result = await PullRequestDelivery.RunAsync(repoPath, task, github, new PullRequestOptions(Wait: wait));
+                result = await PullRequestDelivery.RunAsync(repoPath, task, github, new PullRequestOptions(Wait: wait), trace);
             }
             else
             {
                 var options = new DeliveryOptions(Remote: mode == DeliveryMode.Push ? "origin" : null);
-                result = await GitDelivery.RunAsync(repoPath, task, options);
+                result = await GitDelivery.RunAsync(repoPath, task, options, trace);
             }
         }
         catch (GitException ex)
@@ -137,7 +147,14 @@ public static class Program
         {
             stderr.WriteLine($"Ошибка GitHub: {ex.Message}");
             return ExitDeliveryFailed;
-        }        
+        }
+
+        var exitCode = result.IsSuccess ? ExitOk : ExitDeliveryFailed;
+        if (json)
+        {
+            stdout.WriteLine(DeliveryResultJson.Serialize(task, result, exitCode));
+            return exitCode;
+        }
 
         var writer = result.IsSuccess ? stdout : stderr;
         writer.WriteLine($"[{result.Status}] {result.Message}");
@@ -158,17 +175,18 @@ public static class Program
             stdout.WriteLine("Ветка запушена без PR. Чтобы создать PR, используйте --pr.");
         }
 
-        return result.IsSuccess ? ExitOk : ExitDeliveryFailed;
+        return exitCode;
     }
 
     private static void PrintUsage(TextWriter writer)
     {
         writer.WriteLine("Использование:");
-        writer.WriteLine("  DeliveryEngine deliver <task.json> [--repo <путь>] [--push | --pr [--wait]] [--dry-run]");
+        writer.WriteLine("  DeliveryEngine deliver <task.json> [--repo <путь>] [--push | --pr [--wait]] [--dry-run] [--json]");
         writer.WriteLine("  --repo     путь к git-репозиторию (по умолчанию текущая папка)");
         writer.WriteLine("  --push     взять свежий base из origin и запушить ветку туда");
         writer.WriteLine("  --pr       то же, что --push, плюс PR, метки и auto-merge через gh");
-        writer.WriteLine("  --wait     после --pr ждать слияния или падения CI (до 30 минут)");        
+        writer.WriteLine("  --wait     после --pr ждать слияния или падения CI (до 30 минут)");
         writer.WriteLine("  --dry-run  только проверить задачу и показать план");
+        writer.WriteLine("  --json     результат (или план) в stdout как JSON; ход доставки — в stderr");
     }
 }

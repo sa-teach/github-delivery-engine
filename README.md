@@ -98,7 +98,7 @@ Unknown fields are rejected, so a typo like `brnach` does not pass silently. Pat
 ## Command line
 
 ```text
-DeliveryEngine deliver <task.json> [--repo <path>] [--push | --pr [--wait]] [--dry-run]
+DeliveryEngine deliver <task.json> [--repo <path>] [--push | --pr [--wait]] [--dry-run] [--json]
 ```
 
 | Option | What it does |
@@ -109,6 +109,9 @@ DeliveryEngine deliver <task.json> [--repo <path>] [--push | --pr [--wait]] [--d
 | `--pr` | Same as `--push`, plus PR, labels and auto-merge |
 | `--wait` | With `--pr`: wait until merged, CI failed or 30 minutes passed |
 | `--dry-run` | Validate the task and print the plan, change nothing |
+| `--json` | Print the result (or the `--dry-run` plan) to stdout as JSON, with timings of every stage |
+
+Progress (`→ Создаю PR…`, CI state while waiting) always goes to stderr, so stdout carries only the result.
 
 ## Statuses and exit codes
 
@@ -243,7 +246,7 @@ dotnet run --project src/DeliveryEngine -- deliver task.json --repo ../my-repo -
 ## Командная строка
 
 ```text
-DeliveryEngine deliver <task.json> [--repo <путь>] [--push | --pr [--wait]] [--dry-run]
+DeliveryEngine deliver <task.json> [--repo <путь>] [--push | --pr [--wait]] [--dry-run] [--json]
 ```
 
 | Параметр | Что делает |
@@ -254,6 +257,9 @@ DeliveryEngine deliver <task.json> [--repo <путь>] [--push | --pr [--wait]] 
 | `--pr` | То же, что `--push`, плюс PR, метки и auto-merge |
 | `--wait` | Вместе с `--pr`: ждать слияния, падения CI или 30 минут |
 | `--dry-run` | Проверить задачу и показать план, ничего не меняя |
+| `--json` | Вывести результат (или план `--dry-run`) в stdout как JSON, со временем каждого этапа |
+
+Ход доставки (`→ Создаю PR…`, состояние CI при ожидании) всегда идёт в stderr, поэтому в stdout — только результат.
 
 Статусы и коды выхода — в таблице в английской части. Коротко: `0` — успех (в том числе «уже доставлено»), `1` — некорректная задача, `2` — неверная командная строка, `3` — доставка не удалась или требует внимания человека.
 

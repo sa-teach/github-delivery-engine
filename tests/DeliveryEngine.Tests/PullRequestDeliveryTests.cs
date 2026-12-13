@@ -173,6 +173,28 @@ public class PullRequestDeliveryTests
     }
 
     [Fact]
+    public async Task Wait_ReportsProgressAndRecordsAllStages()
+    {
+        using var repo = await TempGitRepo.CreateAsync();
+        await repo.AddOriginAsync();
+        var github = new FakeGitHubClient().WithStates(
+            (PullRequestLifecycle.Open, ChecksState.Pending),
+            (PullRequestLifecycle.Open, ChecksState.Passed),
+            (PullRequestLifecycle.Merged, ChecksState.Passed));
+        var progress = new List<string>();
+
+        var result = await PullRequestDelivery.RunAsync(
+            repo.Path, MakeTask(labels: ["bot"]), github, WaitFast, new DeliveryTrace(progress.Add));
+
+        Assert.Equal(DeliveryStatus.Merged, result.Status);
+        Assert.Equal(
+            ["find-pr", "fetch", "check-remote", "worktree", "apply", "commit", "push", "create-pr", "labels", "auto-merge", "wait"],
+            result.Stages.Select(s => s.Name));
+        Assert.Contains(progress, line => line.Contains("проверки идут"));
+        Assert.Contains(progress, line => line.Contains("проверки прошли, ждём слияния"));
+    }
+
+    [Fact]
     public async Task Wait_CiFailure_LeavesPullRequestOpen()
     {
         using var repo = await TempGitRepo.CreateAsync();
