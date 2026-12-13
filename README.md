@@ -168,11 +168,21 @@ docs/research/TEST-LOG.md    original stress-test log
 
 ## Roadmap
 
-- [ ] Batch mode: a folder or list of tasks, summary report
-- [ ] Negative stress test: failing CI and conflicting changes at scale
+**v1.1 "Honest pipeline"** — in progress; experiments run in [delivery-engine-lab](https://github.com/delivery-engine-lab)
+
+- [x] Honest `--dry-run` plan; task id in every commit and PR
+- [x] Stage timings, progress output, `--json`
+- [ ] Reliability: process timeouts, retries on network errors, pre-flight checks (`git`, `gh`, login, repository settings)
+- [ ] Why a PR is still open: conflict, out-of-date branch, required review
+- [ ] Batch mode: a folder of tasks, one watcher for all PRs, JSON report
+- [ ] Lab tools: scenario generator and GitHub data collector
+
+**Later**
+
 - [ ] Merge method in the task (`merge` / `squash` / `rebase`)
-- [ ] Line endings handling for `patch` on Windows repositories (`core.autocrlf`)
-- [ ] GitHub Action and MCP server, so agents can call `deliver` directly
+- [ ] Line endings for `patch` on Windows (`core.autocrlf`)
+- [ ] HTML report and a simple UI for students
+- [ ] MCP server and GitHub Action, so agents can call `deliver` directly
 - [ ] Guardrails for agents: allowed paths, diff size limit, no auto-merge for sensitive files
 
 ## Where it started
@@ -282,11 +292,21 @@ Auto-merge имеет смысл, только если его есть чем �
 
 ## План развития
 
-- [ ] Пакетный режим: папка или список задач, сводный отчет
-- [ ] «Негативный» стресс-тест: падающий CI и конфликтующие правки в большом количестве
+**v1.1 «Честный конвейер»** — в работе; эксперименты идут в [delivery-engine-lab](https://github.com/delivery-engine-lab)
+
+- [x] Честный план `--dry-run`; id задачи в каждом коммите и PR
+- [x] Время этапов, вывод хода доставки, `--json`
+- [ ] Надежность: таймауты процессов, повторы при сетевых сбоях, предварительные проверки (`git`, `gh`, вход, настройки репозитория)
+- [ ] Почему PR все еще открыт: конфликт, устаревшая ветка, обязательное ревью
+- [ ] Пакетный режим: папка задач, один наблюдатель за всеми PR, отчет в JSON
+- [ ] Инструменты полигона: генератор сценариев и сборщик данных GitHub
+
+**Потом**
+
 - [ ] Способ слияния в задаче (`merge` / `squash` / `rebase`)
-- [ ] Переводы строк для `patch` в Windows-репозиториях (`core.autocrlf`)
-- [ ] GitHub Action и MCP-сервер, чтобы агенты вызывали `deliver` напрямую
+- [ ] Переводы строк для `patch` в Windows (`core.autocrlf`)
+- [ ] HTML-отчет и простой интерфейс для студентов
+- [ ] MCP-сервер и GitHub Action, чтобы агенты вызывали `deliver` напрямую
 - [ ] Ограничения для агентов: разрешенные пути, лимит размера диффа, без auto-merge для чувствительных файлов
 
 ## С чего все началось
