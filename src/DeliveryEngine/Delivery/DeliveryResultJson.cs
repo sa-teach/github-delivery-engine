@@ -2,7 +2,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using DeliveryEngine.Tasks;
-using System.Linq;
 
 namespace DeliveryEngine.Delivery;
 
