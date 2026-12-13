@@ -31,7 +31,10 @@ public class PullRequestDeliveryTests
         Assert.Equal(FakeGitHubClient.Url, result.PullRequestUrl);
         Assert.Empty(result.Warnings);
         Assert.Equal(["find fix/task-1", "create", "labels #42: bot,auto", "auto-merge #42"], github.Calls);
-        Assert.Equal(new PullRequestRequest("main", "fix/task-1", "Fix it", "Line 1\nLine 2"), github.CreatedRequest);
+        var request = github.CreatedRequest!;
+        Assert.Equal(("main", "fix/task-1", "Fix it"), (request.Base, request.Head, request.Title));
+        Assert.StartsWith("Line 1\nLine 2\n\n---\n", request.Body);
+        Assert.Contains("<!-- Delivery-Task: task-1 -->", request.Body);
         Assert.True(await OriginHasBranchAsync(origin));
     }
 
